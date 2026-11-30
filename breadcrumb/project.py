@@ -1,0 +1,77 @@
+"""Read-only Git inspection. All paths returned to clients are repository-relative."""
+import codecs
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+
+
+def git(root, *args, check=True):
+    result = subprocess.run(
+        ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(root), *args],
+        capture_output=True,
+    )
+    if check and result.returncode:
+        raise ValueError(result.stderr.decode(errors="replace").strip())
+    return result
+
+
+def records(data):
+    return [os.fsdecode(item) for item in data.split(b"\0") if item]
+
+
+def repository(path):
+    return Path(os.fsdecode(git(path, "rev-parse", "--show-toplevel").stdout.rstrip(b"\r\n"))).resolve()
+
+
+def regular(root, name):
+    path = root / name
+    if path.resolve() != path or not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("linked or non-regular file")
+    return path
+
+
+def inspect_file(root, name, limit):
+    row = {"path": name}
+    try:
+        path = regular(root, name)
+        with path.open("rb") as stream:
+            sample = stream.read(limit + 1)
+        size = path.stat().st_size
+        row["bytes"] = size
+        if b"\0" in sample:
+            return dict(row, coverage="binary sample")
+        try:
+            # A truncated sample can end in the middle of a UTF-8 character.
+            content = codecs.getincrementaldecoder("utf-8-sig")().decode(sample[:limit], final=len(sample) <= limit)
+        except UnicodeDecodeError:
+            return dict(row, coverage="non-UTF-8 sample")
+        row["coverage"] = "text prefix" if len(sample) > limit else "full text"
+        if path.name.lower().startswith("readme"):
+            for line in content.splitlines():
+                if line.strip() and not line.startswith(("#", "!", "[", "<", "```")):
+                    row["description"] = line.strip()[:240]
+                    break
+        for number, line in enumerate(content.splitlines(), 1):
+            if re.search(r"\b(?:TODO|FIXME)\b", line):
+                row["task_hint"] = {"line": number, "text": line.strip()[:180]}
+                break
+    except (OSError, ValueError, RuntimeError) as exc:
+        row.update(coverage="skipped", reason=str(exc))
+    return row
+
+
+def scan(root):
+    names = records(git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout)
+    status = records(git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all").stdout)
+    head = git(root, "rev-parse", "--verify", "HEAD", check=False)
+    recent = git(root, "log", "-3", "--format=%h %s", check=False) if head.returncode == 0 else None
+    return {
+        "schema_version": 1,
+        "root": str(root),
+        "head": head.stdout.decode().strip() if head.returncode == 0 else None,
+        "recent_commits": recent.stdout.decode(errors="replace").splitlines() if recent else [],
+        "changes": {entry[3:]: entry[:2] for entry in status},
+        "files": [inspect_file(root, name, 32768) for name in sorted(set(names))],
+    }

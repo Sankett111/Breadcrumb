@@ -1,0 +1,88 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+import tracemalloc
+import unittest
+
+from breadcrumb.project import scan
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name).resolve() / "project"
+        self.repo.mkdir()
+        self.store = self.repo.parent / "state"
+        self.git("init", "-q")
+        (self.repo / "distance.py").write_text("value = 1\n")
+        self.git("add", "distance.py")
+        (self.repo / "distance.py").write_text("value = 2\n")
+        (self.repo / "README.md").write_text("# Example\nA vector search project.\n")
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "--no-optional-locks", "-C", str(self.repo), *args])
+
+    def cli(self, *args, code=0):
+        result = subprocess.run([sys.executable, "-B", "-m", "breadcrumb", args[0], str(self.repo), *args[1:]],
+                                env=dict(os.environ, BREADCRUMB_HOME=str(self.store)),
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return result.stdout
+
+    def snapshot(self):
+        return {p.relative_to(self.repo): hashlib.sha256(p.read_bytes()).digest()
+                for p in self.repo.rglob("*") if p.is_file()}
+
+    def test_dirty_cold_start_is_read_only(self):
+        before = self.snapshot()
+        report = json.loads(self.cli("scan", "--json"))
+        self.assertEqual(report["changes"]["distance.py"], "AM")
+        self.assertEqual(report["changes"]["README.md"], "??")
+        brief = json.loads(self.cli("resume", "--json"))
+        self.assertEqual(brief["goal_source"], "README.md")
+        self.assertEqual(brief["verification"], [])
+        self.assertFalse(self.store.exists())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_handoff_and_verification(self):
+        self.cli("init", "--goal", "distance")
+        self.cli("checkpoint", "--next", "Check zero vectors", "--note", "Agreed on Euclidean distance")
+        self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", "assert open('distance.py').read().strip() == 'value = 2'")
+        (self.repo / "README.md").write_text("Documentation change")
+        status = json.loads(self.cli("status", "--json"))
+        self.assertEqual(status["verification"][0]["applicability"], "declared inputs unchanged")
+        self.assertIn("zero vectors", status["next_action"])
+        (self.repo / "distance.py").write_text("value = 3")
+        brief = json.loads(self.cli("resume", "--goal", "new priority", "--json"))
+        self.assertEqual(brief["verification"][0]["changed_inputs"], ["distance.py"])
+        self.assertNotIn("zero vectors", brief["next_action"])
+        self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", "raise SystemExit(1)", code=1)
+        self.assertEqual(json.loads(self.cli("status", "--json"))["verification"][-1]["exit_code"], 1)
+
+    def test_large_inventory(self):
+        for name in ("huge.txt", "huge.bin"):
+            with (self.repo / name).open("wb") as f:
+                f.write((b"x" if name.endswith("txt") else b"\0") * 32769)
+                f.truncate(128 * 1024 * 1024)
+        for i in range(1000):
+            (self.repo / f"part{i}.py").write_text("pass")
+        tracemalloc.start()
+        try:
+            start = time.perf_counter()
+            report = scan(self.repo)
+            elapsed = time.perf_counter() - start
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        coverage = {f["path"]: f["coverage"] for f in report["files"]}
+        self.assertEqual(len(coverage), 1004)
+        self.assertEqual(coverage["huge.txt"], "text prefix")
+        self.assertEqual(coverage["huge.bin"], "binary sample")
+        self.assertLess(peak, 32 * 1024 * 1024)
+        print(f"1004 paths: {elapsed:.2f}s, {peak / 1024**2:.2f} MiB peak traced Python allocations")

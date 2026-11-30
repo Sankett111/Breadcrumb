@@ -1,0 +1,1 @@
+"""Breadcrumb project continuity CLI."""

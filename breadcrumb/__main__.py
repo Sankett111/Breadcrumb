@@ -1,0 +1,139 @@
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+
+from .project import git, repository, scan
+from .state import digest, history, reconcile, save
+
+
+def briefing(report, checkpoint, checks, preference):
+    files = report["files"]
+    readme = next((f for f in files if f.get("description") and "/" not in f["path"]), {})
+    recorded = preference or checkpoint.get("goal")
+    goal = recorded or readme.get("description") or "Project goal unknown"
+    words = set(re.findall(r"[a-z0-9]{3,}", goal.lower())) - {"the", "and", "for", "with", "this"}
+    candidates = []
+    for f in files:
+        hint = f.get("task_hint", {})
+        tokens = set(re.findall(r"[a-z0-9]+", (f["path"] + " " + hint.get("text", "")).lower()))
+        matches = sorted(words & tokens)
+        if matches and f["coverage"] in {"full text", "text prefix"}:
+            candidates.append((len(matches), f["path"], matches))
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    if checkpoint.get("next") and (not preference or preference == checkpoint.get("goal")):
+        action = "Review the recorded next task against the working tree: " + checkpoint["next"]
+    elif candidates:
+        _, path, terms = candidates[0]
+        action = f"Inspect {path} for the goal terms {', '.join(terms)} and identify the first missing behavior."
+    elif report["changes"]:
+        action = "Inspect the pending change in " + next(iter(report["changes"])) + " and confirm how it relates to your goal."
+    else:
+        action = "Confirm the intended outcome and choose a component to inspect."
+    return {
+        "schema_version": 1, "head": report["head"], "goal": goal,
+        "goal_source": "user" if preference else "checkpoint" if recorded else readme.get("path", "unknown"),
+        "checkpoint": checkpoint, "changes": report["changes"], "recent_commits": report["recent_commits"],
+        "coverage": dict(Counter(f["coverage"] for f in files)),
+        "verification": checks, "next_action": action,
+        "matching_paths": [item[1] for item in candidates[:5]],
+        "unknowns": ["Feature completeness has not been established."] +
+                    ([] if checks else ["No verification results recorded."]),
+    }
+
+
+def render(data):
+    if "files" in data:
+        for row in data["files"]:
+            print(f"{data['changes'].get(row['path'], '  ')}  {row['coverage']:16}  {row['path']}")
+        return
+    print(f"Goal ({data['goal_source']}): {data['goal']}")
+    print("Coverage:", data["coverage"])
+    for commit in data["recent_commits"]:
+        print("Recent commit:", commit)
+    for path, status in list(data["changes"].items())[:20]:
+        print(f"  {status}  {path}")
+    if len(data["changes"]) > 20:
+        print(f"Showing 20 of {len(data['changes'])} changes. See --json for all.")
+    cp = data["checkpoint"]
+    if cp:
+        print("Last checkpoint:", cp["time"], "at", cp.get("head") or "unborn HEAD")
+        if cp.get("note"):
+            print("Recorded progress:", cp["note"])
+    for check in data["verification"]:
+        print(f"Check {check['command']} exited {check['exit_code']}: {check['applicability']}", *check["changed_inputs"])
+    print(*data["unknowns"], sep="\n")
+    print("Next:", data["next_action"])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="breadcrumb", description="Resume a Git project from local evidence.")
+    subs = parser.add_subparsers(dest="action", required=True)
+    for name in ("scan", "resume", "status", "init", "checkpoint", "verify"):
+        p = subs.add_parser(name)
+        p.add_argument("repo", nargs="?", default=".")
+        if name in ("scan", "resume", "status"):
+            p.add_argument("--json", action="store_true")
+        if name in ("resume", "init", "checkpoint"):
+            p.add_argument("--goal", required=name == "init")
+        if name == "checkpoint":
+            p.add_argument("--next", help="Next task")
+            p.add_argument("--note", help="Progress or decision")
+        if name == "verify":
+            p.add_argument("--input", action="append", required=True, help="Repository-relative input (repeatable). Append -- COMMAND ARGS.")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = []
+    if argv[:1] == ["verify"] and "--" in argv:
+        split = argv.index("--")
+        command, argv = argv[split + 1:], argv[:split]
+    args = parser.parse_args(argv)
+    try:
+        root = repository(args.repo)
+        if args.action == "verify":
+            if not command:
+                parser.error("verify requires -- COMMAND [ARG ...]")
+            inputs = {}
+            for name in args.input:
+                if Path(name).is_absolute() or ".." in Path(name).parts:
+                    raise ValueError("Use repository-relative input paths")
+                inputs[name] = digest(root, name)
+            result = subprocess.run(command, cwd=root)
+            if any(digest(root, name) != before for name, before in inputs.items()):
+                raise ValueError("Inputs changed during verification. Result discarded.")
+            save(root, "check", {"inputs": inputs, "command": command, "exit_code": result.returncode})
+            return result.returncode
+        if args.action in ("init", "checkpoint"):
+            previous, _ = history(root)
+            if args.action == "init" and previous:
+                raise ValueError("Project already initialized. Use checkpoint to update it.")
+            head = git(root, "rev-parse", "--verify", "HEAD", check=False)
+            cp = {**previous, "head": head.stdout.decode().strip() or None}
+            if args.goal and args.goal != previous.get("goal"):
+                cp.pop("next", None)
+            for field in ("goal", "next", "note"):
+                if getattr(args, field, None) is not None:
+                    cp[field] = getattr(args, field)
+            save(root, "checkpoint", cp)
+            print("Checkpoint saved.")
+            return 0
+        data = scan(root)
+        if args.action != "scan":
+            cp, checks = history(root)
+            data = briefing(data, cp, list(reconcile(root, checks)), getattr(args, "goal", None))
+        if args.json:
+            json.dump(data, sys.stdout)
+            print()
+        else:
+            render(data)
+        return 0
+    except (OSError, ValueError, sqlite3.Error, RuntimeError) as exc:
+        print(f"breadcrumb: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
