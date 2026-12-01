@@ -32,7 +32,11 @@ def regular(root, name):
     return path
 
 
-def inspect_file(root, name, limit):
+def goal_terms(goal):
+    return set(re.findall(r"[a-z0-9]{3,}", goal.lower())) - {"the", "and", "for", "with", "this"}
+
+
+def inspect_file(root, name, limit, terms=None):
     row = {"path": name}
     try:
         path = regular(root, name)
@@ -57,12 +61,21 @@ def inspect_file(root, name, limit):
             if re.search(r"\b(?:TODO|FIXME)\b", line):
                 row["task_hint"] = {"line": number, "text": line.strip()[:180]}
                 break
+        if terms:
+            best_score = 0
+            for number, line in enumerate(content.splitlines(), 1):
+                excerpt = line.strip()[:180]
+                score = len(terms.intersection(re.findall(r"[a-z0-9]+", excerpt.lower())))
+                if score > best_score:
+                    best_score = score
+                    row["goal_match"] = {"line": number, "text": excerpt}
     except (OSError, ValueError, RuntimeError) as exc:
         row.update(coverage="skipped", reason=str(exc))
     return row
 
 
-def scan(root):
+def scan(root, goal=None):
+    terms = goal_terms(goal) if goal else None
     names = records(git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout)
     status = records(git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all").stdout)
     head = git(root, "rev-parse", "--verify", "HEAD", check=False)
@@ -73,5 +86,5 @@ def scan(root):
         "head": head.stdout.decode().strip() if head.returncode == 0 else None,
         "recent_commits": recent.stdout.decode(errors="replace").splitlines() if recent else [],
         "changes": {entry[3:]: entry[:2] for entry in status},
-        "files": [inspect_file(root, name, 32768) for name in sorted(set(names))],
+        "files": [inspect_file(root, name, 32768, terms) for name in sorted(set(names))],
     }

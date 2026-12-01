@@ -28,6 +28,8 @@ Give your coding agent this instruction in a read-only session:
 
 The CLI lists tracked and non-ignored untracked paths. Git-ignored untracked files and submodule contents are outside the inventory. Inspecting a path reads up to 32 KiB of content plus one byte for truncation detection. JSON labels full UTF-8 text, prefixes, binary/non-UTF-8 samples and skipped entries. This is a first-pass inventory. Source review by the agent is a separate step. Use JSON when exact filenames or complete change lists matter.
 
+With an explicit or checkpoint goal, `resume` can point to a line in the suggested file. It chooses the earliest sampled line whose excerpt matches the most distinct goal terms. A saved next task for the same goal still takes priority.
+
 ## Verification ledger
 
 Only `verify` launches the command supplied by the developer. For example, in a Python project:

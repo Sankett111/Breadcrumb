@@ -65,6 +65,14 @@ class CliTest(unittest.TestCase):
         self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", "raise SystemExit(1)", code=1)
         self.assertEqual(json.loads(self.cli("status", "--json"))["verification"][-1]["exit_code"], 1)
 
+    def test_resume_points_to_strongest_goal_line(self):
+        (self.repo / "distance.py").write_text("# search\n# distance search\n# search distance\n")
+        goal = "distance search"
+        expected = "distance.py:2 against your goal: # distance search"
+        self.assertIn(expected, self.cli("resume", "--goal", goal))
+        self.cli("init", "--goal", goal)
+        self.assertIn(expected, json.loads(self.cli("status", "--json"))["next_action"])
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:

@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from .project import git, repository, scan
+from .project import git, goal_terms, repository, scan
 from .state import digest, history, reconcile, save
 
 
@@ -16,20 +16,23 @@ def briefing(report, checkpoint, checks, preference):
     readme = next((f for f in files if f.get("description") and "/" not in f["path"]), {})
     recorded = preference or checkpoint.get("goal")
     goal = recorded or readme.get("description") or "Project goal unknown"
-    words = set(re.findall(r"[a-z0-9]{3,}", goal.lower())) - {"the", "and", "for", "with", "this"}
+    words = goal_terms(goal)
     candidates = []
     for f in files:
         hint = f.get("task_hint", {})
         tokens = set(re.findall(r"[a-z0-9]+", (f["path"] + " " + hint.get("text", "")).lower()))
         matches = sorted(words & tokens)
         if matches and f["coverage"] in {"full text", "text prefix"}:
-            candidates.append((len(matches), f["path"], matches))
+            candidates.append((len(matches), f["path"], matches, f.get("goal_match")))
     candidates.sort(key=lambda item: (-item[0], item[1]))
     if checkpoint.get("next") and (not preference or preference == checkpoint.get("goal")):
         action = "Review the recorded next task against the working tree: " + checkpoint["next"]
     elif candidates:
-        _, path, terms = candidates[0]
-        action = f"Inspect {path} for the goal terms {', '.join(terms)} and identify the first missing behavior."
+        _, path, terms, match = candidates[0]
+        if match:
+            action = f"Review {path}:{match['line']} against your goal: {match['text']}"
+        else:
+            action = f"Inspect {path} for the goal terms {', '.join(terms)}."
     elif report["changes"]:
         action = "Inspect the pending change in " + next(iter(report["changes"])) + " and confirm how it relates to your goal."
     else:
@@ -120,10 +123,12 @@ def main(argv=None):
             save(root, "checkpoint", cp)
             print("Checkpoint saved.")
             return 0
-        data = scan(root)
-        if args.action != "scan":
+        if args.action == "scan":
+            data = scan(root)
+        else:
             cp, checks = history(root)
-            data = briefing(data, cp, list(reconcile(root, checks)), getattr(args, "goal", None))
+            preference = getattr(args, "goal", None)
+            data = briefing(scan(root, preference or cp.get("goal")), cp, list(reconcile(root, checks)), preference)
         if args.json:
             json.dump(data, sys.stdout)
             print()
