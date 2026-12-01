@@ -11,6 +11,19 @@ from .project import git, goal_terms, repository, scan
 from .state import digest, history, reconcile, save
 
 
+def stale_check_for_goal(checks, words):
+    seen = set()
+    for check in reversed(checks):
+        inputs = tuple(sorted(check["inputs"]))
+        key = (tuple(check["command"]), inputs)
+        if key in seen:
+            continue
+        seen.add(key)
+        if check["changed_inputs"] and any(words.intersection(re.findall(r"[a-z0-9]+", path.lower())) for path in inputs):
+            return check
+    return None
+
+
 def briefing(report, checkpoint, checks, preference):
     files = report["files"]
     readme = next((f for f in files if f.get("description") and "/" not in f["path"]), {})
@@ -27,6 +40,9 @@ def briefing(report, checkpoint, checks, preference):
     candidates.sort(key=lambda item: (-item[0], item[1]))
     if checkpoint.get("next") and (not preference or preference == checkpoint.get("goal")):
         action = "Review the recorded next task against the working tree: " + checkpoint["next"]
+    elif stale := stale_check_for_goal(checks, words):
+        paths = ", ".join(stale["changed_inputs"])
+        action = f"Rerun the recorded check {json.dumps(stale['command'])}. Changed inputs: {paths}."
     elif candidates:
         _, path, terms, match = candidates[0]
         if match:

@@ -73,6 +73,18 @@ class CliTest(unittest.TestCase):
         self.cli("init", "--goal", goal)
         self.assertIn(expected, json.loads(self.cli("status", "--json"))["next_action"])
 
+    def test_resume_suggests_stale_check_until_verified_again(self):
+        verify = ("verify", "--input", "distance.py", "--", sys.executable, "-c", "pass")
+        self.cli(*verify)
+        (self.repo / "distance.py").write_text("value = 4")
+        def next_action(goal):
+            return json.loads(self.cli("resume", "--goal", goal, "--json"))["next_action"]
+
+        self.assertIn("Changed inputs: distance.py", next_action("distance"))
+        self.assertNotIn("Rerun the recorded check", next_action("logging"))
+        self.cli(*verify)
+        self.assertNotIn("Rerun the recorded check", next_action("distance"))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:

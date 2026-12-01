@@ -32,6 +32,8 @@ With an explicit or checkpoint goal, `resume` can point to a line in the suggest
 
 ## Verification ledger
 
+When a declared input path contains a word from your goal, `resume` suggests rerunning the check if any of its inputs changed. A saved next task for that goal takes priority. For repeated runs of the same command with the same input paths, only the latest run determines the suggestion.
+
 Only `verify` launches the command supplied by the developer. For example, in a Python project:
 
 ```sh
