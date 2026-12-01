@@ -22,6 +22,8 @@ breadcrumb status .
 
 ## Agent handoff
 
+Pin the files you want the next session to open with `breadcrumb checkpoint . --file breadcrumb/__main__.py --file tests/test_cli.py`. Paths are relative to the repository root. A new list replaces the previous pins. Updating only the note preserves them. Use `--clear-files` to remove them, or save a different goal to start with fresh pins.
+
 After a revision change, the briefing lists up to ten paths whose committed contents or tree entries differ. Use `handoff . --json` for the full `checkpoint_changed_paths` list. An empty list means the trees agree. A null value means no comparison is available.
 
 If HEAD differs from the revision recorded at your last checkpoint, the briefing prints both revisions. Uncommitted edits appear separately in the worktree summary. JSON exposes `checkpoint_revision_changed` as true, false, or null when no checkpoint revision information is available.

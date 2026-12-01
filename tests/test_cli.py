@@ -146,6 +146,20 @@ class CliTest(unittest.TestCase):
         self.assertEqual(report["checkpoint_changed_paths"], ["README.md"])
         self.assertIn("distance.py", report["changes"])
 
+    def test_checkpoint_files(self):
+        self.cli("checkpoint", "--goal", "distance", "--file", "distance.py", "--file", "README.md")
+        self.cli("checkpoint", "--note", "Reviewed baseline")
+        self.cli("checkpoint", "--file", "../missing", code=2)
+        self.assertIn("Checkpoint files: distance.py, README.md", self.cli("handoff"))
+        self.cli("checkpoint", "--file", "README.md")
+        saved = json.loads(self.cli("resume", "--json"))["checkpoint"]
+        self.assertEqual(saved["files"], ["README.md"])
+        self.cli("checkpoint", "--clear-files")
+        self.assertNotIn("Checkpoint files:", self.cli("status"))
+        self.cli("checkpoint", "--file", "README.md")
+        self.cli("checkpoint", "--goal", "logging")
+        self.assertNotIn("Checkpoint files:", self.cli("resume"))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:

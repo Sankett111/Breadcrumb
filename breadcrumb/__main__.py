@@ -88,6 +88,12 @@ def print_checkpoint_revision(data):
                 print("Showing 10 paths. See --json for all.")
 
 
+def print_checkpoint_files(data):
+    files = data["checkpoint"].get("files", [])
+    if files:
+        print("Checkpoint files:", ", ".join(files))
+
+
 def render(data):
     if "files" in data:
         print("BREADCRUMB  /  FILE INVENTORY")
@@ -112,6 +118,7 @@ def render(data):
     if cp:
         print("Last checkpoint:", cp["time"], "at", cp.get("head") or "unborn HEAD")
         print_checkpoint_revision(data)
+        print_checkpoint_files(data)
         if cp.get("note"):
             print("Recorded progress:", cp["note"])
     print("\nVERIFICATION")
@@ -132,6 +139,7 @@ def render_handoff(data, root):
     if data["checkpoint"].get("note"):
         print("Recorded note:", data["checkpoint"]["note"])
     print("Next:", data["next_action"])
+    print_checkpoint_files(data)
     if data["matching_paths"]:
         print("Suggested files:", ", ".join(data["matching_paths"]))
     latest = {}
@@ -169,6 +177,9 @@ def main(argv=None):
         if name == "checkpoint":
             p.add_argument("--next", help="Next task")
             p.add_argument("--note", help="Progress or decision")
+            pins = p.add_mutually_exclusive_group()
+            pins.add_argument("--file", action="append", help="Pin a repository-relative file (repeatable).")
+            pins.add_argument("--clear-files", action="store_true", help="Remove all pinned files.")
         if name == "verify":
             p.add_argument("--input", action="append", required=True, help="Repository-relative input (repeatable). Append -- COMMAND ARGS.")
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -200,6 +211,19 @@ def main(argv=None):
             cp = {**previous, "head": head.stdout.decode().strip() or None}
             if args.goal and args.goal != previous.get("goal"):
                 cp.pop("next", None)
+                cp.pop("files", None)
+            if args.action == "checkpoint":
+                if args.clear_files:
+                    cp.pop("files", None)
+                if args.file:
+                    files = []
+                    for name in args.file:
+                        path = Path(name)
+                        target = root / path
+                        if path.anchor or ".." in path.parts or not target.resolve().is_relative_to(root) or not target.is_file():
+                            raise ValueError(f"Expected an existing repository-relative file: {name}")
+                        files.append(path.as_posix())
+                    cp["files"] = list(dict.fromkeys(files))
             for field in ("goal", "next", "note"):
                 if getattr(args, field, None) is not None:
                     cp[field] = getattr(args, field)
