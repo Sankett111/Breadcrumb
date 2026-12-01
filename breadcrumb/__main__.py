@@ -63,12 +63,20 @@ def briefing(report, checkpoint, checks, preference):
         "schema_version": 1, "head": report["head"], "goal": goal,
         "goal_source": "user" if preference else "checkpoint" if recorded else readme.get("path", "unknown"),
         "checkpoint": checkpoint, "changes": report["changes"], "recent_commits": report["recent_commits"],
+        "checkpoint_revision_changed": checkpoint["head"] != report["head"] if "head" in checkpoint else None,
         "coverage": dict(Counter(f["coverage"] for f in files)),
         "verification": checks, "next_action": action,
         "matching_paths": [item[1] for item in candidates[:5]],
         "unknowns": ["Feature completeness has not been established."] +
                     ([] if checks else ["No verification results recorded."]),
     }
+
+
+def print_checkpoint_revision(data):
+    if data["checkpoint_revision_changed"]:
+        saved = data["checkpoint"]["head"] or "before the first commit"
+        current = data["head"] or "unborn HEAD"
+        print(f"Revision changed since checkpoint: {saved} -> {current}")
 
 
 def render(data):
@@ -94,6 +102,7 @@ def render(data):
     cp = data["checkpoint"]
     if cp:
         print("Last checkpoint:", cp["time"], "at", cp.get("head") or "unborn HEAD")
+        print_checkpoint_revision(data)
         if cp.get("note"):
             print("Recorded progress:", cp["note"])
     print("\nVERIFICATION")
@@ -109,6 +118,7 @@ def render(data):
 def render_handoff(data, root):
     print(f"# {root.name} handoff")
     print(f"Revision: {data['head'] or 'unborn HEAD'} | Changed paths: {len(data['changes'])}")
+    print_checkpoint_revision(data)
     print(f"Goal ({data['goal_source']}): {data['goal']}")
     if data["checkpoint"].get("note"):
         print("Recorded note:", data["checkpoint"]["note"])

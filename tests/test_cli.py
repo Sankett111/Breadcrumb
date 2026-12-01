@@ -123,6 +123,21 @@ class CliTest(unittest.TestCase):
         self.assertEqual(handoff.count("(exit 0, rerun)"), 1)
         self.assertEqual(json.loads(self.cli("handoff", "--json")), json.loads(self.cli("resume", "--json")))
 
+    def test_checkpoint_revision_survives_first_commit_and_refresh(self):
+        def changed():
+            return json.loads(self.cli("resume", "--json"))["checkpoint_revision_changed"]
+
+        self.assertIsNone(changed())
+        self.cli("checkpoint", "--goal", "distance", "--next", "Inspect distance.py")
+        self.assertFalse(changed())
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
+        self.assertTrue(changed())
+        self.assertIn("Revision changed since checkpoint: before the first commit ->", self.cli("handoff"))
+        self.cli("checkpoint", "--note", "Reviewed new revision")
+        self.assertFalse(changed())
+        self.assertIn("Inspect distance.py", self.cli("handoff"))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:
