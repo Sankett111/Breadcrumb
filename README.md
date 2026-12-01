@@ -28,7 +28,7 @@ Give your coding agent this instruction in a read-only session:
 
 The CLI lists tracked and non-ignored untracked paths. Git-ignored untracked files and submodule contents are outside the inventory. Inspecting a path reads up to 32 KiB of content plus one byte for truncation detection. JSON labels full UTF-8 text, prefixes, binary/non-UTF-8 samples and skipped entries. This is a first-pass inventory. Source review by the agent is a separate step. Use JSON when exact filenames or complete change lists matter.
 
-With an explicit or checkpoint goal, `resume` can point to a line in the suggested file. It chooses the earliest sampled line whose excerpt matches the most distinct goal terms. A saved next task for the same goal still takes priority.
+With an explicit or checkpoint goal, `resume` ranks files using path names, task hints and matching source lines. In Python tests, assertions also match words from the enclosing test name. Assertions win ties with other lines. The terminal brief shows the next action first, followed by worktree and verification details. A saved next task for the same goal still takes priority.
 
 ## Verification ledger
 

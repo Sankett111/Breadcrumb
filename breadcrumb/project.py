@@ -62,13 +62,25 @@ def inspect_file(root, name, limit, terms=None):
                 row["task_hint"] = {"line": number, "text": line.strip()[:180]}
                 break
         if terms:
-            best_score = 0
+            best_score = (0, False)
+            test_terms = set()
+            test_indent = -1
             for number, line in enumerate(content.splitlines(), 1):
                 excerpt = line.strip()[:180]
-                score = len(terms.intersection(re.findall(r"[a-z0-9]+", excerpt.lower())))
-                if score > best_score:
+                indent = len(line) - len(line.lstrip())
+                if excerpt and indent <= test_indent:
+                    test_terms.clear()
+                    test_indent = -1
+                tokens = set(re.findall(r"[a-z0-9]+", excerpt.lower()))
+                if path.suffix == ".py" and re.match(r"(?:async )?def test_\w+\(", excerpt):
+                    test_terms = set(tokens)
+                    test_indent = indent
+                assertion = bool(test_terms and re.match(r"(?:assert\s|self\.assert\w*\()", excerpt))
+                matches = terms & (tokens | test_terms if assertion else tokens)
+                score = (len(matches), assertion)
+                if matches and score > best_score:
                     best_score = score
-                    row["goal_match"] = {"line": number, "text": excerpt}
+                    row["goal_match"] = {"line": number, "text": excerpt, "terms": sorted(matches), "assertion": assertion}
     except (OSError, ValueError, RuntimeError) as exc:
         row.update(coverage="skipped", reason=str(exc))
     return row

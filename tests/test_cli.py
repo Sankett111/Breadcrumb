@@ -85,6 +85,14 @@ class CliTest(unittest.TestCase):
         self.cli(*verify)
         self.assertNotIn("Rerun the recorded check", next_action("distance"))
 
+    def test_resume_finds_assertion_by_enclosing_test_name(self):
+        (self.repo / "checks.py").write_text(
+            "def test_empty_queue():\n    result = []\n    assert len(result) == 0\n"
+        )
+        brief = self.cli("resume", "--goal", "empty queue")
+        self.assertIn("NEXT ACTION", brief)
+        self.assertIn("checks.py:3 against your goal: assert len(result) == 0", brief)
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:

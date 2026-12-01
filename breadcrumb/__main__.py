@@ -34,10 +34,11 @@ def briefing(report, checkpoint, checks, preference):
     for f in files:
         hint = f.get("task_hint", {})
         tokens = set(re.findall(r"[a-z0-9]+", (f["path"] + " " + hint.get("text", "")).lower()))
-        matches = sorted(words & tokens)
+        match = f.get("goal_match", {})
+        matches = sorted((words & tokens) | set(match.get("terms", [])))
         if matches and f["coverage"] in {"full text", "text prefix"}:
             candidates.append((len(matches), f["path"], matches, f.get("goal_match")))
-    candidates.sort(key=lambda item: (-item[0], item[1]))
+    candidates.sort(key=lambda item: (-item[0], not (item[3] or {}).get("assertion"), item[1]))
     if checkpoint.get("next") and (not preference or preference == checkpoint.get("goal")):
         action = "Review the recorded next task against the working tree: " + checkpoint["next"]
     elif stale := stale_check_for_goal(checks, words):
@@ -67,11 +68,18 @@ def briefing(report, checkpoint, checks, preference):
 
 def render(data):
     if "files" in data:
+        print("BREADCRUMB  /  FILE INVENTORY")
+        print(f"{'Git':4}{'Coverage':18}Path")
         for row in data["files"]:
             print(f"{data['changes'].get(row['path'], '  ')}  {row['coverage']:16}  {row['path']}")
         return
+    print("BREADCRUMB  /  PROJECT BRIEF")
     print(f"Goal ({data['goal_source']}): {data['goal']}")
-    print("Coverage:", data["coverage"])
+    print("\nNEXT ACTION")
+    print(data["next_action"])
+    print("\nWORKTREE")
+    print("Coverage:", ", ".join(f"{n} {kind}" for kind, n in data["coverage"].items()) or "0 files")
+    print(f"Changed paths: {len(data['changes'])}")
     for commit in data["recent_commits"]:
         print("Recent commit:", commit)
     for path, status in list(data["changes"].items())[:20]:
@@ -83,17 +91,29 @@ def render(data):
         print("Last checkpoint:", cp["time"], "at", cp.get("head") or "unborn HEAD")
         if cp.get("note"):
             print("Recorded progress:", cp["note"])
+    print("\nVERIFICATION")
     for check in data["verification"]:
-        print(f"Check {check['command']} exited {check['exit_code']}: {check['applicability']}", *check["changed_inputs"])
+        label = "PASS" if check["exit_code"] == 0 else "FAIL"
+        if check["changed_inputs"]:
+            label = f"STALE / last {label}"
+        print(f"[{label}] {subprocess.list2cmdline(check['command'])} (exit {check['exit_code']})")
+        print("      ", check["applicability"], *check["changed_inputs"])
     print(*data["unknowns"], sep="\n")
-    print("Next:", data["next_action"])
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="breadcrumb", description="Resume a Git project from local evidence.")
     subs = parser.add_subparsers(dest="action", required=True)
-    for name in ("scan", "resume", "status", "init", "checkpoint", "verify"):
-        p = subs.add_parser(name)
+    commands = {
+        "resume": "Recover your goal, evidence and next action.",
+        "scan": "Inspect the repository file inventory.",
+        "status": "Show the current project briefing.",
+        "init": "Save the initial project goal.",
+        "checkpoint": "Record progress and the next task.",
+        "verify": "Run a check and record its result and inputs.",
+    }
+    for name, description in commands.items():
+        p = subs.add_parser(name, help=description, description=description)
         p.add_argument("repo", nargs="?", default=".")
         if name in ("scan", "resume", "status"):
             p.add_argument("--json", action="store_true")
