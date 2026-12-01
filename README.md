@@ -22,6 +22,8 @@ breadcrumb status .
 
 ## Agent handoff
 
+After a revision change, the briefing lists up to ten paths whose committed contents or tree entries differ. Use `handoff . --json` for the full `checkpoint_changed_paths` list. An empty list means the trees agree. A null value means no comparison is available.
+
 If HEAD differs from the revision recorded at your last checkpoint, the briefing prints both revisions. Uncommitted edits appear separately in the worktree summary. JSON exposes `checkpoint_revision_changed` as true, false, or null when no checkpoint revision information is available.
 
 Run `python -B -m breadcrumb handoff .` to print a Markdown summary you can paste into a new session. It includes the saved goal, checkpoint note, suggested next action and files, plus the latest result for each command and input set. Use `--goal "your goal"` for a one-time override or `--json` for the full resume data.

@@ -133,10 +133,18 @@ class CliTest(unittest.TestCase):
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                  "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
         self.assertTrue(changed())
+        self.assertEqual(json.loads(self.cli("resume", "--json"))["checkpoint_changed_paths"], ["distance.py"])
         self.assertIn("Revision changed since checkpoint: before the first commit ->", self.cli("handoff"))
         self.cli("checkpoint", "--note", "Reviewed new revision")
         self.assertFalse(changed())
         self.assertIn("Inspect distance.py", self.cli("handoff"))
+
+        self.git("add", "README.md")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "-c", "commit.gpgsign=false", "commit", "-qm", "add readme")
+        report = json.loads(self.cli("handoff", "--json"))
+        self.assertEqual(report["checkpoint_changed_paths"], ["README.md"])
+        self.assertIn("distance.py", report["changes"])
 
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):

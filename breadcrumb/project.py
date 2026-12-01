@@ -21,6 +21,18 @@ def records(data):
     return [os.fsdecode(item) for item in data.split(b"\0") if item]
 
 
+def checkpoint_paths(root, saved, current):
+    """Compare committed trees, including checkpoints made before the first commit."""
+    if saved == current:
+        return []
+    if saved and current:
+        args = ("diff", "--no-renames", "--name-only", "-z", saved, current, "--")
+    else:
+        args = ("ls-tree", "-r", "--name-only", "-z", saved or current, "--")
+    result = git(root, *args, check=False)
+    return records(result.stdout) if result.returncode == 0 else None
+
+
 def repository(path):
     return Path(os.fsdecode(git(path, "rev-parse", "--show-toplevel").stdout.rstrip(b"\r\n"))).resolve()
 

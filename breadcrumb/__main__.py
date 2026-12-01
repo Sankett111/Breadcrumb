@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from .project import git, goal_terms, repository, scan
+from .project import checkpoint_paths, git, goal_terms, repository, scan
 from .state import digest, history, reconcile, save
 
 
@@ -77,6 +77,15 @@ def print_checkpoint_revision(data):
         saved = data["checkpoint"]["head"] or "before the first commit"
         current = data["head"] or "unborn HEAD"
         print(f"Revision changed since checkpoint: {saved} -> {current}")
+        paths = data["checkpoint_changed_paths"]
+        if paths is None:
+            print("Committed file comparison unavailable.")
+        else:
+            print(f"Committed paths changed: {len(paths)}")
+            for path in paths[:10]:
+                print("  ", path)
+            if len(paths) > 10:
+                print("Showing 10 paths. See --json for all.")
 
 
 def render(data):
@@ -203,6 +212,7 @@ def main(argv=None):
             cp, checks = history(root)
             preference = getattr(args, "goal", None)
             data = briefing(scan(root, preference or cp.get("goal")), cp, list(reconcile(root, checks)), preference)
+            data["checkpoint_changed_paths"] = checkpoint_paths(root, cp["head"], data["head"]) if "head" in cp else None
         if args.json:
             json.dump(data, sys.stdout)
             print()
