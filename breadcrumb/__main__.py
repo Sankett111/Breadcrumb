@@ -11,7 +11,7 @@ from .project import git, goal_terms, repository, scan
 from .state import digest, history, reconcile, save
 
 
-def stale_check_for_goal(checks, words):
+def verification_action(checks, words):
     seen = set()
     for check in reversed(checks):
         inputs = tuple(sorted(check["inputs"]))
@@ -19,8 +19,14 @@ def stale_check_for_goal(checks, words):
         if key in seen:
             continue
         seen.add(key)
-        if check["changed_inputs"] and any(words.intersection(re.findall(r"[a-z0-9]+", path.lower())) for path in inputs):
-            return check
+        if not any(words.intersection(re.findall(r"[a-z0-9]+", path.lower())) for path in inputs):
+            continue
+        command = json.dumps(check["command"])
+        if check["changed_inputs"]:
+            paths = ", ".join(check["changed_inputs"])
+            return f"Rerun the recorded check {command}. Changed inputs: {paths}."
+        if check["exit_code"] != 0:
+            return f"Investigate the failed check {command} (exit {check['exit_code']})."
     return None
 
 
@@ -41,9 +47,8 @@ def briefing(report, checkpoint, checks, preference):
     candidates.sort(key=lambda item: (-item[0], not (item[3] or {}).get("assertion"), item[1]))
     if checkpoint.get("next") and (not preference or preference == checkpoint.get("goal")):
         action = "Review the recorded next task against the working tree: " + checkpoint["next"]
-    elif stale := stale_check_for_goal(checks, words):
-        paths = ", ".join(stale["changed_inputs"])
-        action = f"Rerun the recorded check {json.dumps(stale['command'])}. Changed inputs: {paths}."
+    elif check_action := verification_action(checks, words):
+        action = check_action
     elif candidates:
         _, path, terms, match = candidates[0]
         if match:
@@ -101,11 +106,34 @@ def render(data):
     print(*data["unknowns"], sep="\n")
 
 
+def render_handoff(data, root):
+    print(f"# {root.name} handoff")
+    print(f"Revision: {data['head'] or 'unborn HEAD'} | Changed paths: {len(data['changes'])}")
+    print(f"Goal ({data['goal_source']}): {data['goal']}")
+    if data["checkpoint"].get("note"):
+        print("Recorded note:", data["checkpoint"]["note"])
+    print("Next:", data["next_action"])
+    if data["matching_paths"]:
+        print("Suggested files:", ", ".join(data["matching_paths"]))
+    latest = {}
+    for check in data["verification"]:
+        latest[tuple(check["command"]), tuple(sorted(check["inputs"]))] = check
+    print("\n## Verification")
+    for check in latest.values():
+        command = json.dumps(check["command"])
+        print(f"- {command} (exit {check['exit_code']}, {check['applicability']})")
+        print("  Inputs:", ", ".join(check["inputs"]))
+        if check["changed_inputs"]:
+            print("  Changed:", ", ".join(check["changed_inputs"]))
+    print(*data["unknowns"], sep="\n")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="breadcrumb", description="Resume a Git project from local evidence.")
     subs = parser.add_subparsers(dest="action", required=True)
     commands = {
         "resume": "Recover your goal, evidence and next action.",
+        "handoff": "Print a Markdown summary for a fresh session.",
         "scan": "Inspect the repository file inventory.",
         "status": "Show the current project briefing.",
         "init": "Save the initial project goal.",
@@ -115,9 +143,9 @@ def main(argv=None):
     for name, description in commands.items():
         p = subs.add_parser(name, help=description, description=description)
         p.add_argument("repo", nargs="?", default=".")
-        if name in ("scan", "resume", "status"):
+        if name in ("scan", "resume", "status", "handoff"):
             p.add_argument("--json", action="store_true")
-        if name in ("resume", "init", "checkpoint"):
+        if name in ("resume", "init", "checkpoint", "handoff"):
             p.add_argument("--goal", required=name == "init")
         if name == "checkpoint":
             p.add_argument("--next", help="Next task")
@@ -168,6 +196,8 @@ def main(argv=None):
         if args.json:
             json.dump(data, sys.stdout)
             print()
+        elif args.action == "handoff":
+            render_handoff(data, root)
         else:
             render(data)
         return 0

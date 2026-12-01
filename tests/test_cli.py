@@ -93,6 +93,36 @@ class CliTest(unittest.TestCase):
         self.assertIn("NEXT ACTION", brief)
         self.assertIn("checks.py:3 against your goal: assert len(result) == 0", brief)
 
+    def test_resume_tracks_a_failed_check_through_recovery(self):
+        path = self.repo / "distance.py"
+        verify = ("verify", "--input", "distance.py", "--", sys.executable, "distance.py")
+        def action(goal="distance"):
+            return json.loads(self.cli("resume", "--goal", goal, "--json"))["next_action"]
+
+        path.write_text("raise SystemExit(3)")
+        self.cli(*verify, code=3)
+        self.assertIn("Investigate the failed check", action())
+        self.assertIn("(exit 3)", action())
+        self.assertNotIn("failed check", action("logging"))
+        self.cli("checkpoint", "--goal", "distance", "--next", "Inspect the fixture")
+        self.assertIn("Inspect the fixture", action())
+        path.write_text("pass")
+        self.assertIn("Changed inputs: distance.py", action("distance tests"))
+        self.cli(*verify)
+        self.assertNotIn("failed check", action("distance tests"))
+
+    def test_handoff_recovers_checkpoint_and_latest_check(self):
+        self.cli("checkpoint", "--goal", "distance", "--note", "Baseline chosen", "--next", "Check rounding")
+        verify = ("verify", "--input", "distance.py", "--", sys.executable, "distance.py")
+        self.cli(*verify)
+        self.cli(*verify)
+        (self.repo / "distance.py").write_text("value = 5")
+        handoff = self.cli("handoff")
+        for expected in ("Goal (checkpoint): distance", "Baseline chosen", "Check rounding", "Changed: distance.py"):
+            self.assertIn(expected, handoff)
+        self.assertEqual(handoff.count("(exit 0, rerun)"), 1)
+        self.assertEqual(json.loads(self.cli("handoff", "--json")), json.loads(self.cli("resume", "--json")))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:
