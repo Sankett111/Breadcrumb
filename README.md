@@ -22,6 +22,8 @@ breadcrumb status .
 
 ## Agent handoff
 
+Use `breadcrumb history .` to revisit the ten most recent checkpoint snapshots, newest first. Use `--limit 3` for a shorter list or `--json` for structured output. Each entry shows the goal, note, next task and pinned files as saved at that time.
+
 Pin the files you want the next session to open with `breadcrumb checkpoint . --file breadcrumb/__main__.py --file tests/test_cli.py`. Paths are relative to the repository root. A new list replaces the previous pins. Updating only the note preserves them. Use `--clear-files` to remove them, or save a different goal to start with fresh pins.
 
 After a revision change, the briefing lists up to ten paths whose committed contents or tree entries differ. Use `handoff . --json` for the full `checkpoint_changed_paths` list. An empty list means the trees agree. A null value means no comparison is available.

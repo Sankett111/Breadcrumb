@@ -39,6 +39,14 @@ def save(root, kind, data):
         db.execute("INSERT INTO events(kind,payload) VALUES (?,?)", (kind, json.dumps(data)))
 
 
+def recent_checkpoints(root, limit):
+    if not database(root).exists():
+        return []
+    with connection(root) as db:
+        rows = db.execute("SELECT payload FROM events WHERE kind='checkpoint' ORDER BY id DESC LIMIT ?", (limit,))
+        return [json.loads(row[0]) for row in rows]
+
+
 def history(root):
     if not database(root).exists():
         return {}, []

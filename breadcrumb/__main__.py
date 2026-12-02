@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from .project import checkpoint_paths, git, goal_terms, repository, scan
-from .state import digest, history, reconcile, save
+from .state import digest, history, recent_checkpoints, reconcile, save
 
 
 def verification_action(checks, words):
@@ -165,12 +165,15 @@ def main(argv=None):
         "status": "Show the current project briefing.",
         "init": "Save the initial project goal.",
         "checkpoint": "Record progress and the next task.",
+        "history": "Show recent saved checkpoints, newest first.",
         "verify": "Run a check and record its result and inputs.",
     }
     for name, description in commands.items():
         p = subs.add_parser(name, help=description, description=description)
         p.add_argument("repo", nargs="?", default=".")
-        if name in ("scan", "resume", "status", "handoff"):
+        if name == "history":
+            p.add_argument("--limit", type=int, default=10, help="Maximum checkpoints to show (default: 10).")
+        if name in ("scan", "resume", "status", "handoff", "history"):
             p.add_argument("--json", action="store_true")
         if name in ("resume", "init", "checkpoint", "handoff"):
             p.add_argument("--goal", required=name == "init")
@@ -190,6 +193,24 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = repository(args.repo)
+        if args.action == "history":
+            if not 1 <= args.limit <= sys.maxsize:
+                parser.error("--limit must be a positive integer within the system range")
+            checkpoints = recent_checkpoints(root, args.limit)
+            if args.json:
+                print(json.dumps({"schema_version": 1, "checkpoints": checkpoints}))
+            else:
+                print("BREADCRUMB  /  CHECKPOINT HISTORY")
+                if not checkpoints:
+                    print("No checkpoints recorded.")
+                for cp in checkpoints:
+                    print(f"\n{cp['time']}  {cp.get('head') or 'unborn HEAD'}")
+                    for field in ("goal", "note", "next"):
+                        if cp.get(field):
+                            print(f"  {field.capitalize()}: {cp[field]}")
+                    if cp.get("files"):
+                        print("  Files:", ", ".join(cp["files"]))
+            return 0
         if args.action == "verify":
             if not command:
                 parser.error("verify requires -- COMMAND [ARG ...]")

@@ -160,6 +160,21 @@ class CliTest(unittest.TestCase):
         self.cli("checkpoint", "--goal", "logging")
         self.assertNotIn("Checkpoint files:", self.cli("resume"))
 
+    def test_checkpoint_history(self):
+        self.assertIn("No checkpoints recorded.", self.cli("history"))
+        self.assertFalse(self.store.exists())
+        self.cli("init", "--goal", "distance")
+        self.cli("checkpoint", "--note", "Reviewed baseline", "--file", "distance.py")
+        self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", "pass")
+        entries = json.loads(self.cli("history", "--json"))["checkpoints"]
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["note"], "Reviewed baseline")
+        self.assertNotIn("note", entries[1])
+        latest = json.loads(self.cli("history", "--limit", "1", "--json"))["checkpoints"]
+        self.assertEqual(latest, entries[:1])
+        self.assertIn("Files: distance.py", self.cli("history"))
+        self.cli("history", "--limit", "0", code=2)
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:
