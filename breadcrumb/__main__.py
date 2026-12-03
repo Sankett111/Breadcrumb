@@ -172,6 +172,7 @@ def main(argv=None):
         p = subs.add_parser(name, help=description, description=description)
         p.add_argument("repo", nargs="?", default=".")
         if name == "history":
+            p.add_argument("--search", default="", help="Find text in goals, notes, next tasks or pinned paths.")
             p.add_argument("--limit", type=int, default=10, help="Maximum checkpoints to show (default: 10).")
         if name in ("scan", "resume", "status", "handoff", "history"):
             p.add_argument("--json", action="store_true")
@@ -196,13 +197,13 @@ def main(argv=None):
         if args.action == "history":
             if not 1 <= args.limit <= sys.maxsize:
                 parser.error("--limit must be a positive integer within the system range")
-            checkpoints = recent_checkpoints(root, args.limit)
+            checkpoints = recent_checkpoints(root, args.limit, args.search)
             if args.json:
                 print(json.dumps({"schema_version": 1, "checkpoints": checkpoints}))
             else:
                 print("BREADCRUMB  /  CHECKPOINT HISTORY")
                 if not checkpoints:
-                    print("No checkpoints recorded.")
+                    print("No matching checkpoints." if args.search else "No checkpoints recorded.")
                 for cp in checkpoints:
                     print(f"\n{cp['time']}  {cp.get('head') or 'unborn HEAD'}")
                     for field in ("goal", "note", "next"):

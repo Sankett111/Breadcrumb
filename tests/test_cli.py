@@ -175,6 +175,16 @@ class CliTest(unittest.TestCase):
         self.assertIn("Files: distance.py", self.cli("history"))
         self.cli("history", "--limit", "0", code=2)
 
+    def test_checkpoint_history_search(self):
+        self.cli("checkpoint", "--goal", "Search relevance", "--note", "Baseline 100%",
+                 "--next", "Measure recall", "--file", "distance.py")
+        self.cli("checkpoint", "--goal", "Documentation", "--note", "Draft")
+        for term in ("RELEVANCE", "100%", "measure recall", "distance.py"):
+            with self.subTest(term=term):
+                rows = json.loads(self.cli("history", "--search", term, "--limit", "1", "--json"))["checkpoints"]
+                self.assertEqual([row["goal"] for row in rows], ["Search relevance"])
+        self.assertIn("No matching checkpoints.", self.cli("history", "--search", "unknown"))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:

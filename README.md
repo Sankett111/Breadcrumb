@@ -22,6 +22,8 @@ breadcrumb status .
 
 ## Agent handoff
 
+To find an earlier decision, run `breadcrumb history . --search "baseline" --limit 3`. Search matches a literal phrase anywhere in a goal, note, next task or pinned path, ignoring case. The limit applies to matching checkpoints.
+
 Use `breadcrumb history .` to revisit the ten most recent checkpoint snapshots, newest first. Use `--limit 3` for a shorter list or `--json` for structured output. Each entry shows the goal, note, next task and pinned files as saved at that time.
 
 Pin the files you want the next session to open with `breadcrumb checkpoint . --file breadcrumb/__main__.py --file tests/test_cli.py`. Paths are relative to the repository root. A new list replaces the previous pins. Updating only the note preserves them. Use `--clear-files` to remove them, or save a different goal to start with fresh pins.
