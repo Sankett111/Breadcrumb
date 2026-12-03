@@ -39,15 +39,19 @@ def save(root, kind, data):
         db.execute("INSERT INTO events(kind,payload) VALUES (?,?)", (kind, json.dumps(data)))
 
 
-def recent_checkpoints(root, limit, search=""):
+def recent_checkpoints(root, limit, search="", checkpoint_id=None):
     if not database(root).exists():
         return []
     with connection(root) as db:
-        query = "SELECT payload FROM events WHERE kind='checkpoint' ORDER BY id DESC"
+        query = "SELECT id, payload FROM events WHERE kind='checkpoint'"
+        params = ()
+        if checkpoint_id is not None:
+            query += " AND id=?"
+            params = (checkpoint_id,)
         needle = search.casefold()
         matches = []
-        for payload, in db.execute(query):
-            checkpoint = json.loads(payload)
+        for event_id, payload in db.execute(query + " ORDER BY id DESC", params):
+            checkpoint = dict(json.loads(payload), id=event_id)
             if needle:
                 fields = [checkpoint.get(key, "") for key in ("goal", "note", "next")]
                 fields.extend(checkpoint.get("files", []))

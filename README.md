@@ -22,6 +22,8 @@ breadcrumb status .
 
 ## Agent handoff
 
+Each history entry shows a stable checkpoint ID for that worktree. Use `breadcrumb history . --id 3` to read checkpoint 3, or add `--json` for its saved fields. Use the ID printed by your own history. Verification runs share the event counter, so checkpoint IDs can have gaps.
+
 To find an earlier decision, run `breadcrumb history . --search "baseline" --limit 3`. Search matches a literal phrase anywhere in a goal, note, next task or pinned path, ignoring case. The limit applies to matching checkpoints.
 
 Use `breadcrumb history .` to revisit the ten most recent checkpoint snapshots, newest first. Use `--limit 3` for a shorter list or `--json` for structured output. Each entry shows the goal, note, next task and pinned files as saved at that time.

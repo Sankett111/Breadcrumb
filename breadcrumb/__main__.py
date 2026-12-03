@@ -172,7 +172,9 @@ def main(argv=None):
         p = subs.add_parser(name, help=description, description=description)
         p.add_argument("repo", nargs="?", default=".")
         if name == "history":
-            p.add_argument("--search", default="", help="Find text in goals, notes, next tasks or pinned paths.")
+            lookup = p.add_mutually_exclusive_group()
+            lookup.add_argument("--search", default="", help="Find text in goals, notes, next tasks or pinned paths.")
+            lookup.add_argument("--id", type=int, help="Open a saved checkpoint by its local ID.")
             p.add_argument("--limit", type=int, default=10, help="Maximum checkpoints to show (default: 10).")
         if name in ("scan", "resume", "status", "handoff", "history"):
             p.add_argument("--json", action="store_true")
@@ -197,7 +199,11 @@ def main(argv=None):
         if args.action == "history":
             if not 1 <= args.limit <= sys.maxsize:
                 parser.error("--limit must be a positive integer within the system range")
-            checkpoints = recent_checkpoints(root, args.limit, args.search)
+            if args.id is not None and not 1 <= args.id <= sys.maxsize:
+                parser.error("--id must be a positive integer within the system range")
+            checkpoints = recent_checkpoints(root, args.limit, args.search, args.id)
+            if args.id is not None and not checkpoints:
+                raise ValueError(f"No checkpoint with ID {args.id} in this worktree")
             if args.json:
                 print(json.dumps({"schema_version": 1, "checkpoints": checkpoints}))
             else:
@@ -205,7 +211,7 @@ def main(argv=None):
                 if not checkpoints:
                     print("No matching checkpoints." if args.search else "No checkpoints recorded.")
                 for cp in checkpoints:
-                    print(f"\n{cp['time']}  {cp.get('head') or 'unborn HEAD'}")
+                    print(f"\n#{cp['id']}  {cp['time']}  {cp.get('head') or 'unborn HEAD'}")
                     for field in ("goal", "note", "next"):
                         if cp.get(field):
                             print(f"  {field.capitalize()}: {cp[field]}")

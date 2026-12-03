@@ -185,6 +185,19 @@ class CliTest(unittest.TestCase):
                 self.assertEqual([row["goal"] for row in rows], ["Search relevance"])
         self.assertIn("No matching checkpoints.", self.cli("history", "--search", "unknown"))
 
+    def test_checkpoint_id_lookup(self):
+        self.cli("checkpoint", "--note", "First decision")
+        self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", "pass")
+        self.cli("checkpoint", "--note", "Later decision")
+        entries = json.loads(self.cli("history", "--json"))["checkpoints"]
+        latest, first = entries
+        self.assertGreater(latest["id"], first["id"])
+        selected = json.loads(self.cli("history", "--id", str(first["id"]), "--json"))
+        self.assertEqual(selected["checkpoints"], [first])
+        self.assertIn(f"#{first['id']} ", self.cli("history", "--search", "First"))
+        self.cli("history", "--id", str(first["id"] + 1), code=2)
+        self.assertIn("Later decision", self.cli("resume"))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:
