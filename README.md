@@ -22,6 +22,8 @@ breadcrumb status .
 
 ## Agent handoff
 
+Use `breadcrumb handoff . --id 3` with an ID from `history` to revisit an older task. Its goal, note, next task and pins come from that checkpoint. Git changes and verification results reflect the current checkout, including checks recorded later. This is a read-only operation. A plain `handoff` continues to use the latest checkpoint.
+
 Each history entry shows a stable checkpoint ID for that worktree. Use `breadcrumb history . --id 3` to read checkpoint 3, or add `--json` for its saved fields. Use the ID printed by your own history. Verification runs share the event counter, so checkpoint IDs can have gaps.
 
 To find an earlier decision, run `breadcrumb history . --search "baseline" --limit 3`. Search matches a literal phrase anywhere in a goal, note, next task or pinned path, ignoring case. The limit applies to matching checkpoints.

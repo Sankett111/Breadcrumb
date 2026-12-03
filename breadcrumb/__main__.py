@@ -133,6 +133,8 @@ def render(data):
 
 def render_handoff(data, root):
     print(f"# {root.name} handoff")
+    if "id" in data["checkpoint"]:
+        print(f"Selected checkpoint: #{data['checkpoint']['id']} saved {data['checkpoint']['time']}")
     print(f"Revision: {data['head'] or 'unborn HEAD'} | Changed paths: {len(data['changes'])}")
     print_checkpoint_revision(data)
     print(f"Goal ({data['goal_source']}): {data['goal']}")
@@ -171,6 +173,8 @@ def main(argv=None):
     for name, description in commands.items():
         p = subs.add_parser(name, help=description, description=description)
         p.add_argument("repo", nargs="?", default=".")
+        if name == "handoff":
+            p.add_argument("--id", type=int, help="Brief from a saved checkpoint against the current worktree.")
         if name == "history":
             lookup = p.add_mutually_exclusive_group()
             lookup.add_argument("--search", default="", help="Find text in goals, notes, next tasks or pinned paths.")
@@ -196,14 +200,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = repository(args.repo)
+        selected = None
+        checkpoint_id = getattr(args, "id", None)
+        if checkpoint_id is not None:
+            if not 1 <= checkpoint_id <= sys.maxsize:
+                parser.error("--id must be a positive integer within the system range")
+            entries = recent_checkpoints(root, 1, checkpoint_id=checkpoint_id)
+            if not entries:
+                raise ValueError(f"No checkpoint with ID {checkpoint_id} in this worktree")
+            selected = entries[0]
         if args.action == "history":
             if not 1 <= args.limit <= sys.maxsize:
                 parser.error("--limit must be a positive integer within the system range")
-            if args.id is not None and not 1 <= args.id <= sys.maxsize:
-                parser.error("--id must be a positive integer within the system range")
-            checkpoints = recent_checkpoints(root, args.limit, args.search, args.id)
-            if args.id is not None and not checkpoints:
-                raise ValueError(f"No checkpoint with ID {args.id} in this worktree")
+            checkpoints = [selected] if selected else recent_checkpoints(root, args.limit, args.search)
             if args.json:
                 print(json.dumps({"schema_version": 1, "checkpoints": checkpoints}))
             else:
@@ -262,6 +271,8 @@ def main(argv=None):
             data = scan(root)
         else:
             cp, checks = history(root)
+            if selected is not None:
+                cp = selected
             preference = getattr(args, "goal", None)
             data = briefing(scan(root, preference or cp.get("goal")), cp, list(reconcile(root, checks)), preference)
             data["checkpoint_changed_paths"] = checkpoint_paths(root, cp["head"], data["head"]) if "head" in cp else None

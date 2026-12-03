@@ -198,6 +198,22 @@ class CliTest(unittest.TestCase):
         self.cli("history", "--id", str(first["id"] + 1), code=2)
         self.assertIn("Later decision", self.cli("resume"))
 
+    def test_handoff_from_older_checkpoint(self):
+        self.cli("checkpoint", "--goal", "distance", "--next", "Review rounding", "--file", "distance.py")
+        first = json.loads(self.cli("history", "--json"))["checkpoints"][0]
+        self.cli("checkpoint", "--goal", "documentation", "--next", "Review README")
+        self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", "pass")
+        (self.repo / "distance.py").write_text("value = 7")
+        command = ("handoff", "--id", str(first["id"]))
+        brief = json.loads(self.cli(*command, "--json"))
+        self.assertEqual(brief["checkpoint"], first)
+        self.assertEqual(brief["goal"], "distance")
+        self.assertIn("Review rounding", brief["next_action"])
+        self.assertEqual(brief["verification"][0]["changed_inputs"], ["distance.py"])
+        self.assertIn(f"Selected checkpoint: #{first['id']}", self.cli(*command))
+        self.cli("handoff", "--id", "9999", code=2)
+        self.assertIn("Review README", self.cli("handoff"))
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:
