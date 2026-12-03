@@ -144,6 +144,13 @@ def render_handoff(data, root):
     print_checkpoint_files(data)
     if data["matching_paths"]:
         print("Suggested files:", ", ".join(data["matching_paths"]))
+    changes = data["changes"]
+    if changes:
+        print("\n## Pending worktree paths\n")
+        for path, status in list(changes.items())[:10]:
+            print(f"    {status}  {path}")
+        if len(changes) > 10:
+            print(f"\nShowing 10 of {len(changes)} changes. See `--json` for all.")
     latest = {}
     for check in data["verification"]:
         latest[tuple(check["command"]), tuple(sorted(check["inputs"]))] = check

@@ -68,6 +68,17 @@ Content sampling bounds scan work per file. Inventory memory grows with path cou
 
 ## Run the checks
 
+To try the full handoff on Breadcrumb itself, run these commands from this checkout in PowerShell. The first two lines declare the tracked Python sources, tests and package configuration as inputs and record a test run. Include any new untracked source or test file explicitly when testing work in progress.
+
+```powershell
+$inputs = @(git ls-files -- '*.py' pyproject.toml | ForEach-Object { '--input'; $_ })
+python -B -m breadcrumb verify . @inputs -- python -B -m unittest discover -s tests -v
+python -B -m breadcrumb checkpoint . --goal "Review CLI handoffs" --note "Recorded the current suite result" --next "Inspect the pending paths in the handoff and review their diffs" --file tests/test_cli.py
+python -B -m breadcrumb handoff .
+```
+
+To try recovery, open a fresh session with the checkout path and the printed handoff. Check whether it can identify the next task, locate its files and name the recorded check. After an authorized edit, regenerate the handoff to see which declared inputs changed.
+
 ```sh
 python -B -m unittest discover -s tests -v
 ```

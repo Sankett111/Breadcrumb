@@ -214,6 +214,11 @@ class CliTest(unittest.TestCase):
         self.cli("handoff", "--id", "9999", code=2)
         self.assertIn("Review README", self.cli("handoff"))
 
+    def test_handoff_lists_pending_paths(self):
+        output = self.cli("handoff")
+        self.assertIn("AM  distance.py", output)
+        self.assertIn("??  README.md", output)
+
     def test_large_inventory(self):
         for name in ("huge.txt", "huge.bin"):
             with (self.repo / name).open("wb") as f:
