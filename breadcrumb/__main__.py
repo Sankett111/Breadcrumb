@@ -1,6 +1,7 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -94,18 +95,25 @@ def print_checkpoint_files(data):
         print("Checkpoint files:", ", ".join(files))
 
 
+def heading(title):
+    rule = " " + "-" * max(3, 40 - len(title))
+    if sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb":
+        return f"\033[1;36m{title}\033[0m\033[2m{rule}\033[0m"
+    return title + rule
+
+
 def render(data):
     if "files" in data:
-        print("BREADCRUMB  /  FILE INVENTORY")
+        print(heading("BREADCRUMB  /  FILE INVENTORY"))
         print(f"{'Git':4}{'Coverage':18}Path")
         for row in data["files"]:
             print(f"{data['changes'].get(row['path'], '  ')}  {row['coverage']:16}  {row['path']}")
         return
-    print("BREADCRUMB  /  PROJECT BRIEF")
+    print(heading("BREADCRUMB  /  PROJECT BRIEF"))
     print(f"Goal ({data['goal_source']}): {data['goal']}")
-    print("\nNEXT ACTION")
+    print("\n" + heading("NEXT ACTION"))
     print(data["next_action"])
-    print("\nWORKTREE")
+    print("\n" + heading("PROJECT FILES"))
     print("Coverage:", ", ".join(f"{n} {kind}" for kind, n in data["coverage"].items()) or "0 files")
     print(f"Changed paths: {len(data['changes'])}")
     for commit in data["recent_commits"]:
@@ -121,7 +129,7 @@ def render(data):
         print_checkpoint_files(data)
         if cp.get("note"):
             print("Recorded progress:", cp["note"])
-    print("\nVERIFICATION")
+    print("\n" + heading("TEST RESULTS"))
     for check in data["verification"]:
         label = "PASS" if check["exit_code"] == 0 else "FAIL"
         if check["changed_inputs"]:
@@ -165,32 +173,42 @@ def render_handoff(data, root):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="breadcrumb", description="Resume a Git project from local evidence.")
-    subs = parser.add_subparsers(dest="action", required=True)
+    parser = argparse.ArgumentParser(prog="breadcrumb", description="Pick up where you left off in a Git project.",
+                                     epilog="Start here: breadcrumb resume .   |   More help: breadcrumb checkpoint --help")
+    subs = parser.add_subparsers(dest="action", required=True, title="commands", metavar="COMMAND")
     commands = {
-        "resume": "Recover your goal, evidence and next action.",
-        "handoff": "Print a Markdown summary for a fresh session.",
-        "scan": "Inspect the repository file inventory.",
-        "status": "Show the current project briefing.",
-        "init": "Save the initial project goal.",
-        "checkpoint": "Record progress and the next task.",
-        "history": "Show recent saved checkpoints, newest first.",
-        "verify": "Run a check and record its result and inputs.",
+        "resume": "See what to do next.",
+        "handoff": "Make a summary to paste into a new chat.",
+        "scan": "List the files Breadcrumb can read.",
+        "status": "See recent changes and test results.",
+        "init": "Save your first goal.",
+        "checkpoint": "Save a note for your next session.",
+        "history": "Find a note you saved earlier.",
+        "verify": "Run a test and remember which files it checked.",
+    }
+    examples = {
+        "resume": 'resume . --goal "Finish the search tests"',
+        "handoff": "handoff .", "scan": "scan .", "status": "status .",
+        "init": 'init . --goal "Build a quiz game"',
+        "checkpoint": 'checkpoint . --note "Added questions" --next "Test the score"',
+        "history": 'history . --search "score"',
+        "verify": "verify . --input tests/test_cli.py -- python -m unittest discover -s tests",
     }
     for name, description in commands.items():
-        p = subs.add_parser(name, help=description, description=description)
-        p.add_argument("repo", nargs="?", default=".")
+        p = subs.add_parser(name, help=description, description=description,
+                            epilog=f"Try: breadcrumb {examples[name]}")
+        p.add_argument("repo", nargs="?", default=".", help="Git project folder (default: this folder).")
         if name == "handoff":
-            p.add_argument("--id", type=int, help="Brief from a saved checkpoint against the current worktree.")
+            p.add_argument("--id", type=int, help="Use the note with this ID and check the files as they are now.")
         if name == "history":
             lookup = p.add_mutually_exclusive_group()
             lookup.add_argument("--search", default="", help="Find text in goals, notes, next tasks or pinned paths.")
             lookup.add_argument("--id", type=int, help="Open a saved checkpoint by its local ID.")
             p.add_argument("--limit", type=int, default=10, help="Maximum checkpoints to show (default: 10).")
         if name in ("scan", "resume", "status", "handoff", "history"):
-            p.add_argument("--json", action="store_true")
+            p.add_argument("--json", action="store_true", help="Print data for another tool to read.")
         if name in ("resume", "init", "checkpoint", "handoff"):
-            p.add_argument("--goal", required=name == "init")
+            p.add_argument("--goal", required=name == "init", help="What you want to finish.")
         if name == "checkpoint":
             p.add_argument("--next", help="Next task")
             p.add_argument("--note", help="Progress or decision")
@@ -198,8 +216,11 @@ def main(argv=None):
             pins.add_argument("--file", action="append", help="Pin a repository-relative file (repeatable).")
             pins.add_argument("--clear-files", action="store_true", help="Remove all pinned files.")
         if name == "verify":
-            p.add_argument("--input", action="append", required=True, help="Repository-relative input (repeatable). Append -- COMMAND ARGS.")
+            p.add_argument("--input", action="append", required=True, help="File the test depends on. Repeat for each file. Put the test command after --.")
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        parser.print_help()
+        return 0
     command = []
     if argv[:1] == ["verify"] and "--" in argv:
         split = argv.index("--")
@@ -223,7 +244,7 @@ def main(argv=None):
             if args.json:
                 print(json.dumps({"schema_version": 1, "checkpoints": checkpoints}))
             else:
-                print("BREADCRUMB  /  CHECKPOINT HISTORY")
+                print(heading("BREADCRUMB  /  CHECKPOINT HISTORY"))
                 if not checkpoints:
                     print("No matching checkpoints." if args.search else "No checkpoints recorded.")
                 for cp in checkpoints:
