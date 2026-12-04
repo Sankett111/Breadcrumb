@@ -14,35 +14,46 @@ cd Breadcrumb
 Install once in your Python environment:
 
 ```sh
-python -m pip install .
-breadcrumb resume .
+python -m pip install -e .
+breadcrumb
 ```
 
-The dot means **this folder**. Look under **NEXT ACTION** for a place to start. To try it before installing, use `python -B -m breadcrumb resume .` from the source folder.
+Type `breadcrumb` for the welcome menu. Commands use the current folder by default. Look under **NEXT ACTION** for a place to start. To try it before installing, use `python -B -m breadcrumb resume` from the source folder.
 
 To use another project, open its local Git folder and run `breadcrumb resume`, or pass its path, such as `breadcrumb resume ../xeni`. The scanner works across programming languages. To verify a project, supply its own test command and install the tools that command needs.
 
-**Using a coding agent?** Paste the output of `breadcrumb handoff` into its chat. A harness that can run shell commands and read JSON can call `breadcrumb handoff . --json` directly in the checkout. To edit files or run tests, the agent also needs access to the project. Detailed context and verification history stay local to the worktree.
+**Using a coding agent?** Paste the output of `breadcrumb handoff` into its chat. A harness that can run shell commands and read JSON can call `breadcrumb handoff --json` directly in the checkout. To edit files or run tests, the agent also needs access to the project. Detailed context and verification history stay local to the worktree.
 
 Before you stop working, save a note. Next time, reopen it:
 
 ```sh
-breadcrumb checkpoint . --note "Added the history command" --next "Test searching old notes"
-breadcrumb resume .
+breadcrumb save "Test searching old notes"
+breadcrumb resume
 ```
+
+### Turn on PowerShell Tab completion
+
+Run this once per PowerShell session after installing Breadcrumb:
+
+```powershell
+breadcrumb completion | Out-String | Invoke-Expression
+```
+
+Type `breadcrumb ch` and press Tab for `checkpoint`. Try `breadcrumb checkpoint --n` and press Tab to cycle through `--next` and `--note`. To load completion in every new session, put that same setup line in your PowerShell profile.
 
 ## Which command do I need?
 
 | I want to… | Command |
 |---|---|
-| Pick up where I left off | `breadcrumb resume .` |
-| Save what I did and what comes next | `breadcrumb checkpoint . --note "Fixed search" --next "Test empty searches"` |
-| Give a new chat my project context | `breadcrumb handoff .` |
-| See recent changes and test results | `breadcrumb status .` |
-| Find an old note | `breadcrumb history . --search "search"` |
-| List the files Breadcrumb can inspect | `breadcrumb scan .` |
-| Save my first project goal | `breadcrumb init . --goal "Improve search"` |
-| Run a test and remember the result | `breadcrumb verify . --input tests/test_cli.py -- python -m unittest discover -s tests` |
+| Save one next task | `breadcrumb save "Test empty input"` |
+| Pick up where I left off | `breadcrumb resume` |
+| Save what I did and what comes next | `breadcrumb checkpoint --note "Fixed search" --next "Test empty searches"` |
+| Give a new chat my project context | `breadcrumb handoff` |
+| See recent changes and test results | `breadcrumb status` |
+| Find an old note | `breadcrumb history --search "search"` |
+| List the files Breadcrumb can inspect | `breadcrumb scan` |
+| Save my first project goal | `breadcrumb init --goal "Improve search"` |
+| Run a test and remember the result | `breadcrumb verify --input tests/test_cli.py -- python -m unittest discover -s tests` |
 
 For `verify`, put the command you want to run after `--`. Repeat `--input` for each source, test or config file the result depends on. The example tracks only the test file. If a tracked input changes, Breadcrumb marks that result **STALE** so you know to test again.
 
@@ -62,7 +73,7 @@ Breadcrumb runs locally with Python, Git and SQLite. It needs no model or API ke
 
 The design brings together three familiar ideas. Git status shows what changed. A developer's end-of-day note explains what to do next. A test runner tells you whether a check passed. Breadcrumb puts all three in one handoff and adds a way to tell when a test result needs another look.
 
-A Git diff shows the edits. Your checkpoint adds **why you made them** and **what you meant to do next**. The verification record adds **which command ran, how it ended, and whether its inputs have changed**. Paste `breadcrumb handoff .` into a chat, or let an agent harness (the program running the agent) read `breadcrumb handoff . --json`.
+A Git diff shows the edits. Your checkpoint adds **why you made them** and **what you meant to do next**. The verification record adds **which command ran, how it ended, and whether its inputs have changed**. Paste `breadcrumb handoff` into a chat, or let an agent harness (the program running the agent) read `breadcrumb handoff --json`.
 
 **Evidence so far:** In one trial on this repo, a fresh agent received the repo path and the handoff, found the unfinished task, fixed it and passed its test. That is one successful trial. A percentage improvement needs comparable runs with and without the handoff. A percentile also needs a comparison group. Neither has been measured.
 

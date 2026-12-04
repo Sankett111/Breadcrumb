@@ -1,12 +1,12 @@
 import argparse
 from collections import Counter
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
 import subprocess
 import sys
+from .terminal import accent, powershell_completion, welcome
 
 from .project import checkpoint_paths, git, goal_terms, repository, scan
 from .state import digest, history, recent_checkpoints, reconcile, save
@@ -97,9 +97,7 @@ def print_checkpoint_files(data):
 
 def heading(title):
     rule = " " + "-" * max(3, 40 - len(title))
-    if sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb":
-        return f"\033[1;36m{title}\033[0m\033[2m{rule}\033[0m"
-    return title + rule
+    return accent(title, "36") + rule
 
 
 def render(data):
@@ -177,6 +175,7 @@ def main(argv=None):
                                      epilog="Start here: breadcrumb resume .   |   More help: breadcrumb checkpoint --help")
     subs = parser.add_subparsers(dest="action", required=True, title="commands", metavar="COMMAND")
     commands = {
+        "save": "Remember one task for next time.",
         "resume": "See what to do next.",
         "handoff": "Make a summary to paste into a new chat.",
         "scan": "List the files Breadcrumb can read.",
@@ -185,8 +184,11 @@ def main(argv=None):
         "checkpoint": "Save a note for your next session.",
         "history": "Find a note you saved earlier.",
         "verify": "Run a test and remember which files it checked.",
+        "completion": "Print the PowerShell Tab completion setup.",
     }
     examples = {
+        "save": 'save "Test empty input"',
+        "completion": "completion",
         "resume": 'resume . --goal "Finish the search tests"',
         "handoff": "handoff .", "scan": "scan .", "status": "status .",
         "init": 'init . --goal "Build a quiz game"',
@@ -194,9 +196,16 @@ def main(argv=None):
         "history": 'history . --search "score"',
         "verify": "verify . --input tests/test_cli.py -- python -m unittest discover -s tests",
     }
+    parsers = {}
     for name, description in commands.items():
         p = subs.add_parser(name, help=description, description=description,
                             epilog=f"Try: breadcrumb {examples[name]}")
+        parsers[name] = p
+        if name == "save":
+            p.add_argument("task", help="Next task, in quotes.")
+            continue
+        if name == "completion":
+            continue
         p.add_argument("repo", nargs="?", default=".", help="Git project folder (default: this folder).")
         if name == "handoff":
             p.add_argument("--id", type=int, help="Use the note with this ID and check the files as they are now.")
@@ -219,13 +228,20 @@ def main(argv=None):
             p.add_argument("--input", action="append", required=True, help="File the test depends on. Repeat for each file. Put the test command after --.")
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
-        parser.print_help()
+        welcome(commands)
         return 0
     command = []
     if argv[:1] == ["verify"] and "--" in argv:
         split = argv.index("--")
         command, argv = argv[split + 1:], argv[:split]
     args = parser.parse_args(argv)
+    if args.action == "completion":
+        powershell_completion(parsers)
+        return 0
+    if args.action == "save":
+        if not args.task.strip():
+            parser.error("Enter a task to save.")
+        args = parser.parse_args(["checkpoint", "--next=" + args.task])
     try:
         root = repository(args.repo)
         selected = None

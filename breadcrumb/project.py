@@ -1,4 +1,3 @@
-"""Read-only Git inspection. All paths returned to clients are repository-relative."""
 import codecs
 import os
 from pathlib import Path

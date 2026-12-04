@@ -1,4 +1,3 @@
-"""Per-worktree checkpoint and verification history, outside the source tree."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
