@@ -160,6 +160,19 @@ class CliTest(unittest.TestCase):
         self.cli("checkpoint", "--goal", "logging")
         self.assertNotIn("Checkpoint files:", self.cli("resume"))
 
+    def test_new_goal_starts_a_fresh_checkpoint(self):
+        self.cli("checkpoint", "--goal", "distance", "--note", "Baseline chosen", "--next", "Test rounding")
+        self.cli("checkpoint", "--goal", "logging")
+        current = json.loads(self.cli("handoff", "--json"))["checkpoint"]
+        self.assertNotIn("note", current)
+        self.assertNotIn("next", current)
+        self.assertIn("Baseline chosen", self.cli("history"))
+
+    def test_verify_discards_result_if_input_changes(self):
+        script = "from pathlib import Path; Path('distance.py').write_text('changed')"
+        self.cli("verify", "--input", "distance.py", "--", sys.executable, "-c", script, code=2)
+        self.assertEqual(json.loads(self.cli("status", "--json"))["verification"], [])
+
     def test_checkpoint_history(self):
         self.assertIn("No checkpoints recorded.", self.cli("history"))
         self.assertFalse(self.store.exists())

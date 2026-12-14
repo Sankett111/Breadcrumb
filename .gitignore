@@ -5,3 +5,6 @@ dist/
 .venv/
 /work/
 /outputs/
+
+CHANGELOG.md
+PROJECT_STATUS.md

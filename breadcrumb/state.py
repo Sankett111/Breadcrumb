@@ -31,11 +31,18 @@ def connection(root, write=False):
         db.close()
 
 
-def save(root, kind, data):
+CREATE_EVENTS = "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)"
+
+
+def insert_event(db, kind, data):
+    payload = dict(data, time=datetime.now(timezone.utc).isoformat())
+    db.execute("INSERT INTO events(kind,payload) VALUES (?,?)", (kind, json.dumps(payload)))
+
+
+def save_check(root, inputs, command, exit_code):
     with connection(root, True) as db, db:
-        db.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)")
-        data = dict(data, time=datetime.now(timezone.utc).isoformat())
-        db.execute("INSERT INTO events(kind,payload) VALUES (?,?)", (kind, json.dumps(data)))
+        db.execute(CREATE_EVENTS)
+        insert_event(db, "check", {"inputs": inputs, "command": command, "exit_code": exit_code})
 
 
 def recent_checkpoints(root, limit, search="", checkpoint_id=None):
@@ -62,13 +69,41 @@ def recent_checkpoints(root, limit, search="", checkpoint_id=None):
         return matches
 
 
-def history(root):
+def latest_checks(checks):
+    """Keep the last result for each command and set of inputs, newest first."""
+    seen = set()
+    for check in reversed(checks):
+        key = (tuple(check["command"]), tuple(sorted(check["inputs"])))
+        if key not in seen:
+            seen.add(key)
+            yield check
+
+
+def read_checks(root):
     if not database(root).exists():
-        return {}, []
+        return []
     with connection(root) as db:
-        checkpoints = db.execute("SELECT payload FROM events WHERE kind='checkpoint' ORDER BY id DESC LIMIT 1").fetchone()
-        checks = db.execute("SELECT payload FROM events WHERE kind='check' ORDER BY id")
-        return json.loads(checkpoints[0]) if checkpoints else {}, [json.loads(row[0]) for row in checks]
+        rows = db.execute("SELECT payload FROM events WHERE kind='check' ORDER BY id")
+        return [json.loads(payload) for payload, in rows]
+
+
+def save_checkpoint(root, head, updates, initialize=False):
+    """Read and update the last checkpoint in one SQLite write transaction."""
+    with connection(root, True) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(CREATE_EVENTS)
+        row = db.execute(
+            "SELECT payload FROM events WHERE kind='checkpoint' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if initialize and row:
+            raise ValueError("Project already initialized. Use checkpoint to update it.")
+        previous = json.loads(row[0]) if row else {}
+        if "goal" in updates and updates["goal"] != previous.get("goal"):
+            previous = {}
+        checkpoint = {**previous, **updates, "head": head}
+        if not checkpoint.get("files"):
+            checkpoint.pop("files", None)
+        insert_event(db, "checkpoint", checkpoint)
 
 
 def digest(root, name):
